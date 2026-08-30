@@ -53,7 +53,7 @@
     {
       "binding": "DB",
       "database_name": "storekit-notifications",
-      // Replace with the UUID printed by `npx wrangler d1 create storekit-notifications`.
+      // Replace with the UUID printed by `bunx wrangler d1 create storekit-notifications`.
       "database_id": "YOUR_D1_DATABASE_ID"
     }
   ],

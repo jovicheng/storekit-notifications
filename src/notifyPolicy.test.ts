@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
+import { expect, test } from "bun:test";
 
 import {
   offerSummary,
@@ -16,9 +15,9 @@ const en: AlertContext = { locale: "en", appDisplayName: "My App" };
 const zh: AlertContext = { locale: "zh-CN", appDisplayName: "示例 App" };
 
 test("alerts only production events on the default type list", () => {
-  assert.equal(shouldAlertOwner("production", "SUBSCRIBED"), true);
-  assert.equal(shouldAlertOwner("sandbox", "SUBSCRIBED"), false);
-  assert.equal(shouldAlertOwner("production", "CONSUMPTION_REQUEST"), false);
+  expect(shouldAlertOwner("production", "SUBSCRIBED")).toBe(true);
+  expect(shouldAlertOwner("sandbox", "SUBSCRIBED")).toBe(false);
+  expect(shouldAlertOwner("production", "CONSUMPTION_REQUEST")).toBe(false);
   for (const type of [
     "SUBSCRIBED",
     "DID_RENEW",
@@ -32,43 +31,39 @@ test("alerts only production events on the default type list", () => {
     "OFFER_REDEEMED",
     "TEST",
   ]) {
-    assert.equal(ownerAlertNotificationTypes.has(type), true);
+    expect(ownerAlertNotificationTypes.has(type)).toBe(true);
   }
 });
 
 test("SUBSCRIBED titles distinguish paid start, trial, promo, offer code, and win-back", () => {
-  assert.equal(ownerAlertTitle("SUBSCRIBED", {}, en), "My App · New subscription");
-  assert.equal(
+  expect(ownerAlertTitle("SUBSCRIBED", {}, en)).toBe("My App · New subscription");
+  expect(
     ownerAlertTitle("SUBSCRIBED", { offerType: 1, offerDiscountType: "FREE_TRIAL" }, en),
-    "My App · Trial started"
+  ).toBe("My App · Trial started");
+  expect(ownerAlertTitle("SUBSCRIBED", { offerType: 1 }, en)).toBe(
+    "My App · Introductory offer",
   );
-  assert.equal(
-    ownerAlertTitle("SUBSCRIBED", { offerType: 1 }, en),
-    "My App · Introductory offer"
+  expect(ownerAlertTitle("SUBSCRIBED", { offerType: 2 }, en)).toBe(
+    "My App · Promotional offer",
   );
-  assert.equal(
-    ownerAlertTitle("SUBSCRIBED", { offerType: 2 }, en),
-    "My App · Promotional offer"
+  expect(ownerAlertTitle("SUBSCRIBED", { offerType: 3 }, en)).toBe(
+    "My App · Offer code redeemed",
   );
-  assert.equal(
-    ownerAlertTitle("SUBSCRIBED", { offerType: 3 }, en),
-    "My App · Offer code redeemed"
-  );
-  assert.equal(
-    ownerAlertTitle("SUBSCRIBED", { offerType: 4 }, en),
-    "My App · Win-back offer"
+  expect(ownerAlertTitle("SUBSCRIBED", { offerType: 4 }, en)).toBe(
+    "My App · Win-back offer",
   );
 });
 
 test("zh-CN titles prefix the app display name", () => {
-  assert.equal(ownerAlertTitle("SUBSCRIBED", {}, zh), "示例 App · 新订阅");
-  assert.equal(
+  expect(ownerAlertTitle("SUBSCRIBED", {}, zh)).toBe("示例 App · 新订阅");
+  expect(
     ownerAlertTitle("SUBSCRIBED", { offerType: 1, offerDiscountType: "FREE_TRIAL" }, zh),
-    "示例 App · 试用开通"
+  ).toBe("示例 App · 试用开通");
+  expect(ownerAlertTitle("SUBSCRIBED", { offerType: 3 }, zh)).toBe(
+    "示例 App · 兑换优惠码",
   );
-  assert.equal(ownerAlertTitle("SUBSCRIBED", { offerType: 3 }, zh), "示例 App · 兑换优惠码");
-  assert.equal(ownerAlertTitle("DID_RENEW", {}, zh), "示例 App · 续费成功");
-  assert.equal(processingFailureTitle(zh), "示例 App · 通知处理失败");
+  expect(ownerAlertTitle("DID_RENEW", {}, zh)).toBe("示例 App · 续费成功");
+  expect(processingFailureTitle(zh)).toBe("示例 App · 通知处理失败");
 });
 
 test("first offer-code purchase is SUBSCRIBED with offerType 3, not only OFFER_REDEEMED", () => {
@@ -82,10 +77,10 @@ test("first offer-code purchase is SUBSCRIBED with offerType 3, not only OFFER_R
     currency: "USD",
     priceMilli: 0,
   }, en);
-  assert.equal(title, "My App · Offer code redeemed");
-  assert.match(body, /Offer code SPRING/);
-  assert.match(body, /INITIAL_BUY/);
-  assert.notEqual(title, ownerAlertTitle("OFFER_REDEEMED", {}, en));
+  expect(title).toBe("My App · Offer code redeemed");
+  expect(body).toMatch(/Offer code SPRING/);
+  expect(body).toMatch(/INITIAL_BUY/);
+  expect(title).not.toBe(ownerAlertTitle("OFFER_REDEEMED", {}, en));
 });
 
 test("alert body includes store, price, family sharing, and expiry", () => {
@@ -99,36 +94,37 @@ test("alert body includes store, price, family sharing, and expiry", () => {
     productID: "pro.yearly",
     expiresDateMs: Date.UTC(2026, 7, 31, 12, 0, 0),
   }, en);
-  assert.match(body, /Paid start/);
-  assert.match(body, /United States/);
-  assert.match(body, /USD 9\.99/);
-  assert.match(body, /Family Sharing/);
-  assert.match(body, /Purchase/);
-  assert.match(body, /pro\.yearly/);
-  assert.match(body, /Expires /);
+  expect(body).toMatch(/Paid start/);
+  expect(body).toMatch(/United States/);
+  expect(body).toMatch(/USD 9\.99/);
+  expect(body).toMatch(/Family Sharing/);
+  expect(body).toMatch(/Purchase/);
+  expect(body).toMatch(/pro\.yearly/);
+  expect(body).toMatch(/Expires /);
 });
 
 test("offerSummary covers Apple offerType values", () => {
-  assert.equal(
-    offerSummary({ offerType: 1, offerDiscountType: "FREE_TRIAL" }, "en"),
-    "Introductory offer / trial"
+  expect(offerSummary({ offerType: 1, offerDiscountType: "FREE_TRIAL" }, "en")).toBe(
+    "Introductory offer / trial",
   );
-  assert.equal(offerSummary({ offerType: 2, offerIdentifier: "SUMMER" }, "zh-CN"), "促销优惠 SUMMER");
-  assert.equal(offerSummary({ offerType: 3 }, "en"), "Offer code");
-  assert.equal(offerSummary({ offerType: 4, offerIdentifier: "BACK" }, "en"), "Win-back offer BACK");
+  expect(offerSummary({ offerType: 2, offerIdentifier: "SUMMER" }, "zh-CN")).toBe(
+    "促销优惠 SUMMER",
+  );
+  expect(offerSummary({ offerType: 3 }, "en")).toBe("Offer code");
+  expect(offerSummary({ offerType: 4, offerIdentifier: "BACK" }, "en")).toBe(
+    "Win-back offer BACK",
+  );
 });
 
 test("processing failure body keeps the stored-but-unverified warning", () => {
-  assert.equal(
-    processingFailureBody({ errorMessage: "" }, en),
-    "The App Store notification was stored, but verification failed."
+  expect(processingFailureBody({ errorMessage: "" }, en)).toBe(
+    "The App Store notification was stored, but verification failed.",
   );
-  assert.match(
+  expect(
     processingFailureBody({
       notificationType: "SUBSCRIBED",
       errorStatus: 1,
       errorMessage: "invalid",
     }, en),
-    /status 1/
-  );
+  ).toMatch(/status 1/);
 });

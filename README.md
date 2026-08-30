@@ -1,109 +1,173 @@
+<div align="center">
+
 # storekit-notifications
 
-A Cloudflare Worker template that receives [App Store Server Notifications V2](https://developer.apple.com/documentation/appstoreservernotifications), writes them to your own D1 database, and optionally pushes a Bark alert to your phone.
+Self-hosted [App Store Server Notifications V2](https://developer.apple.com/documentation/appstoreservernotifications).<br />
+Cloudflare Worker + D1. Optional [Bark](https://github.com/Finb/Bark) alerts. No RevenueCat.
 
-You do not need RevenueCat, Adapty, or any other subscription middleman. The Worker verifies Apple's JWS with public Apple Root CA certificates. It does **not** need an App Store Server API `.p8` key on the receive path.
+[English](README.md) · [简体中文](README.zh-CN.md)
 
-这是一个可自己部署的 Cloudflare Worker 模板：用 Apple 官方 App Store Server Notifications V2 接收订阅开通、续费、退款和优惠码事件，写入 D1，并可选用 Bark 推到手机。接收端不需要 App Store 私钥。
+[![CI](https://github.com/jovicheng/storekit-notifications/actions/workflows/ci.yml/badge.svg)](https://github.com/jovicheng/storekit-notifications/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Bun](https://img.shields.io/badge/Bun-1-FBF0DF?logo=bun&logoColor=black)](https://bun.sh)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
+
+</div>
+
+Apple POSTs a signed JWS when someone subscribes, renews, refunds, or redeems an offer. This Worker verifies that JWS with public Apple Root CAs, writes the event to your D1 database, and can ping your phone. The receive path does **not** use an App Store Server API `.p8` key.
+
+---
 
 ## Why this exists
 
-StoreKit 2 already talks to Apple. If you only need “someone subscribed / renewed / refunded” in your own database, a Worker that speaks Apple’s notification protocol is enough.
+StoreKit 2 already completes the purchase on device. Everything that happens *after* that still lives on Apple's servers:
 
-RevenueCat is a good product when you want their dashboard, charts, and SDK. This template is for the other case: keep the Apple payload, keep the database, skip the extra vendor.
+- a yearly subscription renews
+- a payment fails and later recovers
+- a user refunds through Apple Support
+- someone redeems an offer code
+- Family Sharing grants or revokes access
 
-## Architecture
+If Apple cannot POST those events to a URL you control, your backend never hears about them.
 
-```text
-Apple
-  POST { signedPayload }          compact JWS
-        │
-        ▼
-Worker HTTP
-  GET  /health
-  POST /apple/storekit/production
-  POST /apple/storekit/sandbox
-        │  1. reject non-JWS / oversized bodies with 400
-        │  2. production: Queue.send, then 200 (503 if enqueue fails)
-        │  3. sandbox: 200, no queue (unless RECORD_SANDBOX=true)
-        ▼
-Queue consumer
-        │  a. decode notificationUUID without verifying
-        │  b. INSERT raw row, verify_status='pending'
-        │     ON CONFLICT(notification_uuid) DO NOTHING
-        │  c. SignedDataVerifier (offline, no OCSP)
-        │  d. UPDATE commerce fields, verify_status='ok'
-        │  e. Bark only when this row first becomes ok
-        ▼
-D1  +  optional Bark
+The usual answers:
+
+| | This repo | RevenueCat / Adapty | Your own Node/Go server |
+| --- | --- | --- | --- |
+| Where events live | Your [D1](https://developers.cloudflare.com/d1/) database | Their cloud | Your database |
+| Cost at indie volume | [Workers Free](https://developers.cloudflare.com/workers/platform/pricing/) is enough | A cut of revenue, or a seat | A VPS plus the pager |
+| Receive-path `.p8` | Not required | Their SDK | Often yes |
+| Owner phone ping | Optional Bark | Their dashboard / Slack | You build it |
+| Charts / audience | `wrangler d1` / SQL | Full product | You build it |
+
+RevenueCat is the right product if you want their dashboard, charts, and SDK. This repo is the other case: keep the Apple payload, keep the database, skip the extra vendor.
+
+---
+
+## What it does
+
+- Accepts Version 2 notifications at separate **production** and **sandbox** URLs
+- Acknowledges Apple only after the payload is on a [Cloudflare Queue](https://developers.cloudflare.com/queues/) (or returns 503 so Apple retries)
+- Inserts the raw JWS first (`verify_status = pending`), then verifies with [`@apple/app-store-server-library`](https://github.com/apple/app-store-server-library-node)
+- Deduplicates on `notificationUUID` so Apple retries and Queue retries cannot double-write
+- Stores product, price, storefront, offer type, Family Sharing, and `appAccountToken`
+- Optional Bark alert after a **production** row first becomes `ok`
+- Drops sandbox yearly noise by default (accelerated `DID_RENEW` is about once an hour)
+
+It is not an entitlement API, not Get Transaction History, and not a multi-tenant SaaS console. One Worker, one app, you deploy it.
+
+---
+
+## How it works
+
+Apple retries on HTTP 4xx/5xx and treats 2xx as success. If you verify in `fetch`, return 200, then crash, Apple records SUCCESS and you have nothing. This Worker accepts the payload durably first, then verifies.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Apple
+    participant Worker
+    participant Queue
+    participant D1
+    participant Bark
+
+    Apple->>Worker: POST { signedPayload }
+    Worker->>Worker: reject non-JWS / oversized body (400)
+    alt sandbox and RECORD_SANDBOX is not true
+        Worker-->>Apple: 200 (ack, do not queue)
+    else production, or sandbox recording on
+        Worker->>Queue: send
+        Queue-->>Worker: accepted
+        Worker-->>Apple: 200
+        Queue->>D1: INSERT pending ON CONFLICT DO NOTHING
+        Queue->>Queue: SignedDataVerifier (offline, no OCSP)
+        Queue->>D1: UPDATE commerce fields, verify_status = ok
+        opt production, first ok, alert type
+            Queue->>Bark: owner alert
+        end
+    end
 ```
 
-The order is the point. Apple retries on 4xx/5xx and treats 2xx as success. If you verify in the HTTP handler and crash after Apple already got 200, the event is gone. This template accepts the payload durably first (queue, then D1), then verifies.
+1. HTTP handler: compact-JWS check only. Production goes on the queue, then 200. Queue failure is 503.
+2. Queue consumer: decode `notificationUUID` without verifying, insert the raw row, verify, update.
+3. Bark runs only when that UPDATE actually flipped the row to `ok`. A later retry will not alert again.
+4. If Bark itself fails, the event is already stored. The consumer logs the error and acks, so Queue retries cannot double-notify.
 
-Sandbox yearly subscriptions follow an accelerated clock and fire `DID_RENEW` about once an hour. By default those requests still return 200 so Apple does not retry, but they are not queued, stored, or pushed.
+---
 
-## Prerequisites
+## Setup
 
-- A Cloudflare account
-- An app in App Store Connect with auto-renewable subscriptions
-- Node 22+
-- Optional: [Bark](https://github.com/Finb/Bark) on your phone for owner alerts
-- Optional: an In-App Purchase key (`.p8`) only if you want to ask Apple to send a test notification. Keep it off this machine’s git tree.
+About fifteen minutes if Cloudflare and App Store Connect are already open.
+
+### Prerequisites
+
+- A [Cloudflare](https://dash.cloudflare.com/sign-up) account. Workers Free includes Queues (10,000 operations/day) and D1. JWS verification runs in the queue consumer; if you hit the 10 ms CPU limit, [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) ($5/month) raises it.
+- An app in [App Store Connect](https://appstoreconnect.apple.com) with auto-renewable subscriptions
+- [Bun](https://bun.sh) 1.2+
+- Optional: [Bark](https://github.com/Finb/Bark) on your phone
+- Optional: an In-App Purchase key (`.p8`) only to ask Apple for a TEST notification. Keep it off this git tree. `*.p8` is gitignored.
+
+### 1. Clone and install
 
 ```bash
-npm install
-npm run check
-npm test
+git clone https://github.com/jovicheng/storekit-notifications.git
+cd storekit-notifications
+bun install
+bun test
 ```
 
-## Configure your app
+### 2. Put your app identity in `wrangler.jsonc`
 
-Edit `wrangler.jsonc` (or copy `wrangler.example.jsonc` over it):
+Copy `wrangler.example.jsonc` over `wrangler.jsonc` if you want a clean start, then set:
 
-| var | what to put |
+| Field | Where to get it |
 | --- | --- |
-| `APPLE_BUNDLE_ID` | iOS bundle ID, e.g. `com.example.app` |
-| `APPLE_APP_ID` | Numeric Apple App ID from App Store Connect → App Information. Production verification needs this number. |
+| `APPLE_BUNDLE_ID` | Xcode, or App Store Connect → App Information → Bundle ID. Example: `com.example.app` |
+| `APPLE_APP_ID` | App Store Connect → App Information → **Apple ID** (the numeric one). Production JWS verification requires this number. |
 | `APP_DISPLAY_NAME` | Prefix on Bark titles. Default `My App`. |
-| `BARK_GROUP` | Bark group. Default is `APP_DISPLAY_NAME`. |
 | `ALERT_LOCALE` | `en` (default) or `zh-CN`. |
-| `RECORD_SANDBOX` | `false` (default). Set `true` only if you want sandbox rows in D1. |
+| `RECORD_SANDBOX` | `"false"` (default). Set `"true"` only if you want sandbox rows in D1. |
 
-## Deploy
+Leave `database_id` as a placeholder until the next step.
 
-About fifteen minutes if Cloudflare and App Store Connect are already set up.
+### 3. Create the Cloudflare resources
 
 ```bash
-npm install
-npx wrangler login
-npx wrangler d1 create storekit-notifications
-npx wrangler queues create storekit-notification-events
+bunx wrangler login
+bunx wrangler d1 create storekit-notifications
+bunx wrangler queues create storekit-notification-events
 ```
 
-Paste the D1 `database_id` UUID into `wrangler.jsonc`. Keep the `database_name` and queue name in sync with the npm scripts.
+Paste the D1 `database_id` UUID into `wrangler.jsonc`. Keep `database_name` and the queue name in sync with the bun scripts.
 
 ```bash
-npm run db:migrate:remote
-npx wrangler secret put BARK_DEVICE_KEY
-# optional, if you self-host Bark:
-# npx wrangler secret put BARK_SERVER
-npm run deploy
+bun run db:migrate:remote
 ```
 
-`BARK_DEVICE_KEY` is optional. Without it, events still land in D1 and Bark is skipped.
+### 4. Optional: Bark secret
 
-Confirm the Worker is up:
+Bark URLs look like `https://api.day.app/<key>/...`. The `<key>` segment is `BARK_DEVICE_KEY`. It is **not** the 64-character APNs device token shown in some Bark screens.
 
 ```bash
+bunx wrangler secret put BARK_DEVICE_KEY
+# only if you self-host Bark:
+# bunx wrangler secret put BARK_SERVER
+```
+
+Skip this and events still land in D1. Bark is skipped with a log line.
+
+### 5. Deploy and health-check
+
+```bash
+bun run deploy
 curl https://storekit-notifications.<your-subdomain>.workers.dev/health
 # {"status":"ok"}
 ```
 
-## Custom domain (optional)
-
 `workers.dev` is enough. Apple only needs a public HTTPS URL.
 
-To use your own hostname, uncomment the `routes` example in `wrangler.jsonc`:
+To use your own hostname, uncomment `routes` in `wrangler.jsonc`:
 
 ```jsonc
 "routes": [
@@ -111,15 +175,15 @@ To use your own hostname, uncomment the `routes` example in `wrangler.jsonc`:
 ]
 ```
 
-Redeploy, then use that host in App Store Connect.
+Redeploy, then use that host in App Store Connect. Do **not** put Cloudflare Access, an interactive bot challenge, or HTTP basic auth in front of these routes. Apple will not complete a login.
 
-## App Store Connect URLs
+### 6. Point App Store Connect at the Worker
 
 In [App Store Connect](https://appstoreconnect.apple.com):
 
 1. Open the app.
-2. Sidebar → General → App Information.
-3. App Store Server Notifications.
+2. Sidebar → **General** → **App Information**.
+3. **App Store Server Notifications**.
 
 Production:
 
@@ -133,97 +197,243 @@ Sandbox:
 https://storekit-notifications.<your-subdomain>.workers.dev/apple/storekit/sandbox
 ```
 
-Choose **Version 2** for both. If you skip the sandbox URL, Apple sends sandbox traffic to the production URL. This template still drops unrecorded sandbox messages in the queue consumer, but you should set both URLs.
+Set **Version 2** on both. If you leave the sandbox URL empty, Apple sends sandbox traffic to the production URL. This Worker still drops unrecorded sandbox messages, but you should set both.
 
-## Security
+### 7. Prove Apple can reach you
 
-- These endpoints must be public. Do **not** put Cloudflare Access, an interactive bot challenge, or HTTP basic auth in front of them. Apple will not complete a login.
-- The receive path does not use an App Store private key. It verifies the JWS with Apple Root CA G2 and G3 (see `src/appleRootCAs.generated.ts`).
-- A `.p8` In-App Purchase key is only for `scripts/request-apple-test-notification.mjs`. Never commit it. `*.p8` is gitignored.
-- `BARK_DEVICE_KEY` is a secret, not a wrangler var.
+Ask Apple to send a `TEST` notification. This is the only step that needs a `.p8` In-App Purchase key, and only on your laptop:
 
-## Bark
-
-Bark’s URL looks like `https://api.day.app/<key>/...`. The `<key>` segment is `BARK_DEVICE_KEY`. It is **not** the 64-character APNs device token shown in some Bark screens.
-
-Owner alerts fire after a **production** row first becomes `verify_status='ok'`. Default types:
-
-`SUBSCRIBED`, `DID_RENEW`, `DID_FAIL_TO_RENEW`, `EXPIRED`, `GRACE_PERIOD_EXPIRED`, `DID_CHANGE_RENEWAL_STATUS`, `REFUND`, `REFUND_REVERSED`, `REVOKE`, `OFFER_REDEEMED`, `TEST`
-
-Titles distinguish:
-
-- paid start
-- introductory offer / free trial (`offerType=1`, `FREE_TRIAL`)
-- promotional offer (`offerType=2`)
-- offer code (`offerType=3`)
-- win-back (`offerType=4`)
-
-The body includes storefront, currency and price, Family Sharing, and expiry when Apple sends them.
-
-**Offer codes:** the first successful redemption is usually `SUBSCRIBED` + subtype `INITIAL_BUY` + `offerType=3`, not `OFFER_REDEEMED`. Do not listen only for `OFFER_REDEEMED`.
-
-If verification fails after the raw row is stored, Bark sends a processing-failure alert. If Bark itself fails, the Worker logs the error and still acks the queue message so Apple/Queue retries cannot double-notify.
-
-Local Bark test, no Apple involved:
-
-```bash
-export BARK_DEVICE_KEY="your-bark-device-key"
-export APP_DISPLAY_NAME="My App"
-npm run bark:test
-```
-
-## Sandbox
-
-`RECORD_SANDBOX` defaults to `false`.
-
-Sandbox auto-renewable yearly subscriptions renew on Apple’s accelerated clock, roughly hourly. Recording them fills D1 with noise and can spam Bark if you ever turn alerts on for sandbox.
-
-The HTTP handler still returns 200 after a compact-JWS check so Apple stops retrying. The queue consumer also skips sandbox messages if one is enqueued by mistake.
-
-Set `RECORD_SANDBOX` to `"true"` only when you want sandbox history. Alerts stay production-only.
-
-## See recent events
-
-```bash
-npm run events:tail
-npm run events:recent
-```
-
-Ask Apple to send a `TEST` notification (needs a `.p8` kept outside the repo):
+1. App Store Connect → **Users and Access** → **Integrations** → **In-App Purchase**
+2. Create a key, download the `.p8` once, note Key ID and Issuer ID
+3. Store the file outside this repo
 
 ```bash
 export APPLE_BUNDLE_ID="com.example.app"
 export APPLE_IAP_KEY_PATH="/absolute/path/to/SubscriptionKey_XXXXXXXXXX.p8"
 export APPLE_IAP_KEY_ID="XXXXXXXXXX"
 export APPLE_IAP_ISSUER_ID="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-npm run apple:test:sandbox
+
+bun run apple:test:production
+bun run events:tail
 ```
 
-That hits Apple’s App Store Server API, which then POSTs to the sandbox URL you configured. With the default `RECORD_SANDBOX=false`, you will see a 200 and a log line, not a D1 row. Use `apple:test:production` against the production URL, or set `RECORD_SANDBOX=true` while testing.
+You should see the Worker log a recorded `TEST` event. Then:
 
-Regenerate Apple Root CA bundles if Apple rotates them:
+```bash
+bun run events:recent
+```
+
+`apple:test:sandbox` hits the sandbox URL. With the default `RECORD_SANDBOX=false` you get a 200 and a log line, not a D1 row. Use the production test, or set `RECORD_SANDBOX=true` while you are wiring this up.
+
+A local Bark test, no Apple involved:
+
+```bash
+export BARK_DEVICE_KEY="your-bark-device-key"
+export APP_DISPLAY_NAME="My App"
+bun run bark:test
+```
+
+After that, a real production `SUBSCRIBED` / `DID_RENEW` / `REFUND` is the same path: Apple POST → Queue → D1 → optional Bark.
+
+---
+
+## Configuration
+
+All of these are `vars` in `wrangler.jsonc` except the two secrets.
+
+| Name | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `APPLE_BUNDLE_ID` | yes | — | Bundle ID the JWS must match |
+| `APPLE_APP_ID` | yes (production) | — | Numeric Apple App ID. Production `SignedDataVerifier` needs it. |
+| `APP_DISPLAY_NAME` | no | `My App` | Prefix on Bark titles |
+| `BARK_GROUP` | no | `APP_DISPLAY_NAME` | Bark notification group |
+| `ALERT_LOCALE` | no | `en` | `en` or `zh-CN` |
+| `RECORD_SANDBOX` | no | `false` | Persist sandbox events |
+| `BARK_DEVICE_KEY` | no | unset | `wrangler secret`. Without it, no push. |
+| `BARK_SERVER` | no | `https://api.day.app` | `wrangler secret` if you self-host Bark |
+
+Do not commit a filled-in `APPLE_APP_ID` or D1 `database_id` to a public fork if you want those private. The values in this repo are placeholders: `com.example.app`, `1234567890`, `YOUR_D1_DATABASE_ID`.
+
+---
+
+## HTTP API
+
+| Method | Path | What happens |
+| --- | --- | --- |
+| `GET` | `/health` | `{"status":"ok"}` |
+| `POST` | `/apple/storekit/production` | Queue the `signedPayload`, then 200 |
+| `POST` | `/apple/storekit/sandbox` | 200 immediately if `RECORD_SANDBOX` is not `true`; otherwise same as production |
+
+Request body is Apple's Version 2 envelope:
+
+```json
+{ "signedPayload": "<compact-jws>" }
+```
+
+| Status | Meaning |
+| --- | --- |
+| 200 | Accepted, or sandbox ack-and-drop |
+| 400 | Missing / non-JWS / oversized `signedPayload` (limit 120,000 characters) |
+| 404 | Wrong path or method |
+| 503 | Queue send failed. Apple will retry. |
+
+There is no auth header. Authenticity is the JWS, checked against Apple Root CA G2 and G3 in `src/appleRootCAs.generated.ts`.
+
+---
+
+## What gets stored
+
+Table `storekit_notifications`. One row per `notification_uuid`.
+
+| Column | Set when |
+| --- | --- |
+| `notification_uuid` | Insert. From the unsigned payload, or `sha256:` of the JWS if UUID is missing |
+| `environment` | `production` or `sandbox` |
+| `signed_payload` | The raw compact JWS. Keep this so you can re-verify later |
+| `received_at_ms` | Insert |
+| `verify_status` | `pending` → `ok` or `failed` |
+| `verify_error` | Only on `failed` |
+| `notification_type`, `subtype` | Hint at insert, confirmed after verify |
+| `product_id`, `transaction_id`, `original_transaction_id` | After verify |
+| `app_account_token` | After verify. Set a UUID in StoreKit if you want to join this row to your user |
+| `purchase_date_ms`, `expires_date_ms`, `original_purchase_date_ms` | After verify |
+| `offer_type`, `offer_identifier`, `offer_discount_type`, `offer_period` | After verify |
+| `storefront`, `storefront_id`, `currency`, `price_milli` | After verify. `price_milli` is Apple's integer thousandths |
+| `transaction_reason`, `ownership_type`, `web_order_line_item_id` | After verify |
+
+```sql
+SELECT
+  verify_status,
+  notification_type,
+  subtype,
+  environment,
+  product_id,
+  storefront,
+  currency,
+  price_milli,
+  offer_type,
+  offer_identifier,
+  ownership_type,
+  received_at_ms
+FROM storekit_notifications
+ORDER BY received_at_ms DESC
+LIMIT 50;
+```
+
+That query is `bun run events:recent`.
+
+---
+
+## Notification types and Bark
+
+Every Version 2 type is stored. Bark fires only for production rows, only once, and only for this set:
+
+| `notificationType` | Bark title (en) |
+| --- | --- |
+| `SUBSCRIBED` | New subscription / Trial started / Introductory offer / Promotional offer / Offer code redeemed / Win-back offer |
+| `DID_RENEW` | Renewed |
+| `DID_FAIL_TO_RENEW` | Renewal failed |
+| `EXPIRED` | Subscription expired |
+| `GRACE_PERIOD_EXPIRED` | Grace period ended |
+| `DID_CHANGE_RENEWAL_STATUS` | Renewal status changed |
+| `REFUND` | Refund |
+| `REFUND_REVERSED` | Refund reversed |
+| `REVOKE` | Subscription revoked |
+| `OFFER_REDEEMED` | Offer redeemed |
+| `TEST` | Apple test notification |
+
+`SUBSCRIBED` titles follow Apple's `offerType`:
+
+| `offerType` | Meaning |
+| --- | --- |
+| 1 | Introductory offer. `offerDiscountType = FREE_TRIAL` is a free trial |
+| 2 | Promotional offer |
+| 3 | Offer code |
+| 4 | Win-back |
+
+The body includes storefront, currency and price, Family Sharing, transaction reason, subtype, product id, and expiry when Apple sends them.
+
+**Offer codes:** the first successful redemption is usually `SUBSCRIBED` + subtype `INITIAL_BUY` + `offerType = 3`, not `OFFER_REDEEMED`. Apple sends `OFFER_REDEEMED` when a customer with an **active** subscription redeems an offer. Do not listen only for `OFFER_REDEEMED`.
+
+Edit the set in `src/notifyPolicy.ts` (`ownerAlertNotificationTypes`) if you want fewer (or more) pushes.
+
+---
+
+## Sandbox
+
+`RECORD_SANDBOX` defaults to `false`.
+
+Sandbox auto-renewable yearly subscriptions follow Apple's accelerated clock and fire `DID_RENEW` about once an hour. Recording them fills D1 with noise and can spam Bark if you ever turn alerts on for sandbox.
+
+The HTTP handler still returns 200 after a compact-JWS check so Apple stops retrying. The queue consumer also skips sandbox messages if one is enqueued by mistake.
+
+Alerts stay production-only even when sandbox rows are stored.
+
+---
+
+## Day-to-day
+
+```bash
+bun run events:tail      # wrangler tail, pretty
+bun run events:recent    # last 50 rows in D1
+bun run apple:test:sandbox
+bun run apple:test:production
+bun run bark:test
+bun run check            # tsc --noEmit
+bun test                 # unit tests
+```
+
+Regenerate Apple Root CA bundles if Apple rotates G2/G3:
 
 ```bash
 ./scripts/fetch-apple-root-cas.sh
 ```
 
-## Common pitfalls
+The script downloads from [Apple PKI](https://www.apple.com/certificateauthority/). On some networks that fails; on macOS it falls back to the System Root keychain. Commit the generated `src/appleRootCAs.generated.ts`. The `.cer` files stay gitignored.
 
-These are production lessons. Do not “simplify” them away.
+---
 
-1. **Acknowledge only after the payload is durable.** Verifying in `fetch`, returning 200, then failing later means Apple records SUCCESS and you have nothing. Queue first (or you will lose events). This template inserts the raw row before `SignedDataVerifier` runs.
-2. **Turn OCSP off in Workers.** Apple’s library uses `node-fetch` and `response.buffer()` for online checks. That path is unreliable on Workers. A failed OCSP check after HTTP 200 leaves D1 empty. `enableOnlineChecks = false`.
-3. **`nodejs_compat` + dynamic import.** `jsrsasign` (pulled in by `@apple/app-store-server-library`) generates random state when the module loads. Workers forbid that at global scope. The verifier is created with `await import(...)` inside the queue handler, never at module top level.
-4. **Sandbox yearly renewals are noisy.** About one `DID_RENEW` per hour. Default is ack-and-drop.
-5. **Offer-code first purchase is `SUBSCRIBED` + `offerType=3`.** Not `OFFER_REDEEMED`.
-6. **Do not protect this Worker with Cloudflare Access.** Apple’s servers will not pass an identity prompt.
+## Security
+
+- These endpoints must be public. Cloudflare Access, a bot challenge, or basic auth will drop Apple's POSTs.
+- The receive path verifies the JWS with Apple Root CA G2 and G3. It does not hold an App Store private key.
+- A `.p8` In-App Purchase key is only for `scripts/request-apple-test-notification.mjs`. Never commit it. `*.p8`, `*.p12`, `*.pem`, `*.key`, and `*.cer` are gitignored.
+- `BARK_DEVICE_KEY` is a secret, not a wrangler var.
+- The Worker does not call OCSP. Apple's library uses `node-fetch` + `response.buffer()` for online checks; that path is unreliable on Workers, and a failed OCSP check after HTTP 200 would leave D1 empty.
+
+---
+
+## Production notes
+
+These are load-bearing. Do not "simplify" them away.
+
+1. **Acknowledge only after the payload is durable.** Verifying in `fetch`, returning 200, then failing later means Apple records SUCCESS and you have nothing. Queue first. This repo inserts the raw row before `SignedDataVerifier` runs.
+2. **Turn OCSP off in Workers.** `enableOnlineChecks = false` in `src/index.ts`. See Security above.
+3. **`nodejs_compat` + dynamic import.** `jsrsasign` (pulled in by Apple's library) generates random state when the module loads. Workers forbid that at global scope. The verifier is created with `await import(...)` inside the queue handler, never at module top level.
+4. **Sandbox yearly renewals are noisy.** Default is ack-and-drop.
+5. **Offer-code first purchase is `SUBSCRIBED` + `offerType = 3`.** Not `OFFER_REDEEMED`.
+6. **Do not protect this Worker with Cloudflare Access.**
+7. **Bark failure must not retry the queue message.** The event is already in D1. Retrying would notify twice.
+
+---
 
 ## What this is not
 
-- Not a full App Store Server API client (history lookup, subscription status). V1 of this template only receives notifications.
-- Not a multi-tenant SaaS console. One Worker, one app, you deploy it.
+- Not a full [App Store Server API](https://developer.apple.com/documentation/appstoreserverapi) client (history lookup, subscription status, consumption). This repo only receives notifications.
+- Not an entitlement server. Store `appAccountToken` in the transaction on device if you want to join D1 rows to your users, then query D1 (or a replica) from your own API.
+- Not a multi-tenant console. One Worker, one app.
 - Not a RevenueCat replacement dashboard.
+
+---
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Run `bun test` and `bun run check` before a PR. Do not commit real App IDs, D1 UUIDs, Bark keys, or `.p8` files.
+
+---
 
 ## License
 
-MIT
+[MIT](LICENSE)
+
+Apple, App Store, StoreKit, and related marks are trademarks of Apple Inc. This project is not affiliated with Apple.

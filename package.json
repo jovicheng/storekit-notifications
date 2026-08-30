@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Self-hosted App Store Server Notifications V2 on Cloudflare Workers. Verify Apple's JWS, store events in D1, optional Bark alerts. No RevenueCat.",
+  "description": "Self-hosted App Store Server Notifications V2. Cloudflare Worker + D1. Optional Bark. No RevenueCat.",
   "author": {
     "name": "jovicheng",
     "url": "https://github.com/jovicheng"
@@ -25,21 +25,21 @@
     "db:migrate:remote": "wrangler d1 migrations apply storekit-notifications --remote",
     "events:recent": "wrangler d1 execute storekit-notifications --remote --command 'SELECT verify_status, notification_type, subtype, environment, product_id, storefront, currency, price_milli, offer_type, offer_identifier, ownership_type, transaction_reason, received_at_ms FROM storekit_notifications ORDER BY received_at_ms DESC LIMIT 50;'",
     "events:tail": "wrangler tail storekit-notifications --format pretty",
-    "apple:test:sandbox": "node scripts/request-apple-test-notification.mjs sandbox",
-    "apple:test:production": "node scripts/request-apple-test-notification.mjs production",
-    "bark:test": "node scripts/send-bark-test.mjs",
-    "test": "npm run check && tsx --test src/*.test.ts"
+    "apple:test:sandbox": "bun scripts/request-apple-test-notification.mjs sandbox",
+    "apple:test:production": "bun scripts/request-apple-test-notification.mjs production",
+    "bark:test": "bun scripts/send-bark-test.mjs",
+    "test": "bun test src"
   },
   "engines": {
-    "node": ">=22"
+    "bun": ">=1.2.0"
   },
+  "packageManager": "bun@1.4.0",
   "dependencies": {
     "@apple/app-store-server-library": "^3.1.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260827.1",
     "@types/node": "^24.3.0",
-    "tsx": "^4.23.13",
     "typescript": "^5.9.2",
     "wrangler": "^4.127.0"
   }
