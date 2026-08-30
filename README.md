@@ -17,6 +17,8 @@ Cloudflare Worker + D1. Optional [Bark](https://github.com/Finb/Bark) alerts. No
 
 Apple POSTs a signed JWS when someone subscribes, renews, refunds, or redeems an offer. This Worker verifies that JWS with public Apple Root CAs, writes the event to your D1 database, and can ping your phone. The receive path does **not** use an App Store Server API `.p8` key.
 
+Using Cursor, Claude Code, Codex, or another coding agent? Copy the [prompt for AI agents](#for-ai-agents).
+
 ---
 
 ## Why this exists
@@ -93,6 +95,84 @@ sequenceDiagram
 2. Queue consumer: decode `notificationUUID` without verifying, insert the raw row, verify, update.
 3. Bark runs only when that UPDATE actually flipped the row to `ok`. A later retry will not alert again.
 4. If Bark itself fails, the event is already stored. The consumer logs the error and acks, so Queue retries cannot double-notify.
+
+---
+
+## For AI agents
+
+Paste this into Cursor, Claude Code, Codex, Windsurf, or any agent that can run a terminal. It should clone this repo, fill `wrangler.jsonc`, create D1 and the queue, deploy, and hand you the App Store Connect URLs. You still complete Cloudflare login and App Store Connect in the browser.
+
+```text
+You are setting up storekit-notifications for my iOS app.
+
+Repo: https://github.com/jovicheng/storekit-notifications
+Job: deploy a self-hosted App Store Server Notifications V2 endpoint on Cloudflare.
+
+What this is
+- Cloudflare Worker + Queue + D1.
+- Apple POSTs a signed JWS to my URL. The Worker stores the event in my D1.
+- Optional Bark push to my phone after a production row first verifies.
+- Not RevenueCat. Not an entitlement API. Not App Store Server API (history / status / consumption).
+- One Worker, one app. Do not rewrite this as Express, Hono, AWS, or a multi-tenant SaaS.
+
+Tooling
+- Bun 1.2+ only. Never npm, npx, yarn, pnpm, or tsx.
+- Wrangler via `bunx wrangler` and `bun run`.
+- Tests: `bun test`. Types: `bun run check`.
+
+Ask me before you invent values
+- APPLE_BUNDLE_ID (e.g. com.example.app)
+- APPLE_APP_ID (numeric Apple ID from App Store Connect → App Information)
+- APP_DISPLAY_NAME and ALERT_LOCALE (`en` or `zh-CN`)
+- Whether I want Bark, and the Bark device key if yes
+- Whether I am already logged into Cloudflare
+- Optional custom domain
+
+Steps
+1. If this directory is not the repo, clone it:
+   git clone https://github.com/jovicheng/storekit-notifications.git
+   cd storekit-notifications
+2. bun install && bun test
+3. Use wrangler.example.jsonc as the template if needed. Set APPLE_BUNDLE_ID, APPLE_APP_ID, APP_DISPLAY_NAME, ALERT_LOCALE in wrangler.jsonc. Leave database_id as YOUR_D1_DATABASE_ID until D1 exists.
+4. bunx wrangler login
+   I complete the browser flow.
+5. bunx wrangler d1 create storekit-notifications
+   bunx wrangler queues create storekit-notification-events
+   Paste the printed D1 UUID into wrangler.jsonc database_id. Keep database_name and the queue name matching package.json scripts.
+6. bun run db:migrate:remote
+7. If I want Bark:
+   bunx wrangler secret put BARK_DEVICE_KEY
+   That key is the URL segment in https://api.day.app/<key>/... — not the 64-character APNs token. Self-hosted Bark also needs BARK_SERVER.
+8. bun run deploy
+9. curl https://storekit-notifications.<subdomain>.workers.dev/health
+   Must return {"status":"ok"}.
+10. Give me these App Store Connect URLs. Set Version 2 on both.
+    Production: https://storekit-notifications.<subdomain>.workers.dev/apple/storekit/production
+    Sandbox:    https://storekit-notifications.<subdomain>.workers.dev/apple/storekit/sandbox
+    Path: the app → General → App Information → App Store Server Notifications.
+11. Optional proof: I provide a .p8 In-App Purchase key kept outside this git tree, plus Key ID and Issuer ID.
+    bun run apple:test:production
+    bun run events:recent
+    Sandbox TEST with default RECORD_SANDBOX=false returns 200 and does not insert a D1 row.
+
+Hard rules — do not "simplify" these
+- Acknowledge Apple only after the payload is on the Queue (200 after queue send, 503 if queue fails). Never verify in fetch, return 200, then persist.
+- Insert the raw JWS (verify_status = pending) before SignedDataVerifier runs.
+- Keep enableOnlineChecks = false. OCSP uses node-fetch + response.buffer() and is unsafe on Workers.
+- Keep compatibility_flags: ["nodejs_compat"]. Create the Apple verifier with await import(...) inside the queue handler, never at module top level (jsrsasign mutates state on import).
+- Do not put Cloudflare Access, a bot challenge, or HTTP basic auth in front of these routes. Apple will not log in.
+- Default RECORD_SANDBOX is "false". Sandbox yearly subscriptions fire DID_RENEW about once an hour.
+- First successful offer-code redemption is usually SUBSCRIBED + subtype INITIAL_BUY + offerType 3, not OFFER_REDEEMED.
+- If Bark fails, ack the queue message. The row is already in D1. Retrying notifies twice.
+- Never commit .p8 / .p12 / .pem / .key / .cer, BARK_DEVICE_KEY, .dev.vars, a production D1 UUID, or a real APPLE_APP_ID. Do not add package-lock.json.
+
+Done when
+- bun test passes
+- GET /health returns {"status":"ok"}
+- I have production and sandbox URLs to paste into App Store Connect
+```
+
+Manual setup is below if you are not using an agent.
 
 ---
 

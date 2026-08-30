@@ -17,6 +17,8 @@ Cloudflare Worker + D1。可选 [Bark](https://github.com/Finb/Bark) 推到手�
 
 用户订阅、续费、退款、兑换优惠码时，Apple 会把一条签过名的 JWS POST 到你的服务器。这个 Worker 用公开的 Apple Root CA 验签，把事件写入你自己的 D1，需要的话再推到 Bark。接收这条链路**不需要** App Store Server API 的 `.p8` 私钥。
 
+用 Cursor、Claude Code、Codex 这类 Agent 部署？复制[这段 prompt](#给-ai-agent-用)。
+
 ---
 
 ## 为什么要有这个仓库
@@ -93,6 +95,84 @@ sequenceDiagram
 2. Queue consumer：先不验签，读出 `notificationUUID`，插入原始行，再验签，再 UPDATE。
 3. Bark 只在这次 UPDATE 真的把行翻成 `ok` 时发。之后的重试不会再推。
 4. Bark 自己失败的话，事件已经在 D1 里了。consumer 打日志然后 ack，避免 Queue 重试导致连推两次。
+
+---
+
+## 给 AI Agent 用
+
+把下面整段贴进 Cursor、Claude Code、Codex、Windsurf，或任何能跑终端的 Agent。它应该克隆这个仓库、填 `wrangler.jsonc`、建 D1 和队列、部署，然后把 App Store Connect 的两条 URL 交给你。Cloudflare 登录和 App Store Connect 仍要你自己在浏览器里完成。
+
+```text
+你在为我的 iOS App 部署 storekit-notifications。
+
+仓库：https://github.com/jovicheng/storekit-notifications
+任务：在 Cloudflare 上部署一个自托管的 App Store Server Notifications V2 接收端。
+
+这是什么
+- Cloudflare Worker + Queue + D1。
+- Apple 把签过名的 JWS POST 到我的 URL。Worker 把事件写入我的 D1。
+- 可选：production 行第一次验签成功后，用 Bark 推到我手机。
+- 不是 RevenueCat，不是权益服务，也不是 App Store Server API（交易历史 / 订阅状态 / consumption）。
+- 一个 Worker 对应一个 App。不要改写成 Express、Hono、AWS，或做成多租户 SaaS。
+
+工具
+- 只用 Bun 1.2+。不要用 npm、npx、yarn、pnpm、tsx。
+- wrangler 用 `bunx wrangler` 和 `bun run`。
+- 测试：`bun test`。类型检查：`bun run check`。
+
+先问我，不要自己编
+- APPLE_BUNDLE_ID（例如 com.example.app）
+- APPLE_APP_ID（App Store Connect → App 信息里的数字 Apple ID）
+- APP_DISPLAY_NAME 和 ALERT_LOCALE（`en` 或 `zh-CN`）
+- 要不要 Bark；要的话还要 Bark device key
+- Cloudflare 是否已经登录
+- 可选的自定义域名
+
+步骤
+1. 如果当前目录不是这个仓库，先克隆：
+   git clone https://github.com/jovicheng/storekit-notifications.git
+   cd storekit-notifications
+2. bun install && bun test
+3. 需要的话从 wrangler.example.jsonc 拷一份。在 wrangler.jsonc 里填 APPLE_BUNDLE_ID、APPLE_APP_ID、APP_DISPLAY_NAME、ALERT_LOCALE。database_id 在 D1 建好之前保持 YOUR_D1_DATABASE_ID。
+4. bunx wrangler login
+   我在浏览器里完成登录。
+5. bunx wrangler d1 create storekit-notifications
+   bunx wrangler queues create storekit-notification-events
+   把打印出来的 D1 UUID 贴进 wrangler.jsonc 的 database_id。database_name 和队列名要跟 package.json 里的 scripts 一致。
+6. bun run db:migrate:remote
+7. 如果我要 Bark：
+   bunx wrangler secret put BARK_DEVICE_KEY
+   这个 key 是 https://api.day.app/<key>/... 里的那一段，不是 64 位 APNs token。自建 Bark 还要设 BARK_SERVER。
+8. bun run deploy
+9. curl https://storekit-notifications.<子域>.workers.dev/health
+   必须返回 {"status":"ok"}。
+10. 把下面两条 URL 给我，App Store Connect 里两边都选版本 2：
+    生产：https://storekit-notifications.<子域>.workers.dev/apple/storekit/production
+    沙盒：https://storekit-notifications.<子域>.workers.dev/apple/storekit/sandbox
+    路径：对应 App → App 信息 → App Store 服务器通知。
+11. 可选验证：我提供放在这个 git 树外面的 .p8（In-App Purchase 密钥），以及 Key ID、Issuer ID。
+    bun run apple:test:production
+    bun run events:recent
+    默认 RECORD_SANDBOX=false 时，沙盒 TEST 回 200，不写入 D1。
+
+硬性规则，不要为了「简化」拆掉
+- 只有 payload 入队之后才能给 Apple 回 200；入队失败回 503。禁止在 fetch 里验签、回 200、然后再落库。
+- 先插入原始 JWS（verify_status = pending），再跑 SignedDataVerifier。
+- 保持 enableOnlineChecks = false。OCSP 走 node-fetch + response.buffer()，在 Workers 上不安全。
+- 保持 compatibility_flags: ["nodejs_compat"]。Apple 的 verifier 必须在 queue handler 里 await import(...)，不能写在模块顶上（jsrsasign 加载时会改状态）。
+- 这些路由前面不要挂 Cloudflare Access、人机验证、或 HTTP basic auth。Apple 过不了登录。
+- RECORD_SANDBOX 默认 "false"。沙盒年订阅大约一小时一条 DID_RENEW。
+- 兑换码首次兑成功，常见是 SUBSCRIBED + subtype INITIAL_BUY + offerType 3，不是 OFFER_REDEEMED。
+- Bark 失败时 ack 这条 queue 消息。行已经在 D1。重试会推两次。
+- 不要提交 .p8 / .p12 / .pem / .key / .cer、BARK_DEVICE_KEY、.dev.vars、生产 D1 UUID、真实 APPLE_APP_ID。不要生成 package-lock.json。
+
+完成标准
+- bun test 通过
+- GET /health 返回 {"status":"ok"}
+- 我拿到生产和沙盒两条 URL，可以贴进 App Store Connect
+```
+
+不用 Agent 的话，按下面手动部署。
 
 ---
 
