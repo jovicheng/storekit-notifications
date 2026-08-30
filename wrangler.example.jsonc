@@ -1,0 +1,63 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Copy this file to wrangler.jsonc and fill in the placeholders.
+  "name": "storekit-notifications",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-31",
+  // nodejs_compat is required: Apple's library depends on Node APIs, and
+  // jsrsasign generates random state at import time.
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  // Optional custom domain. Leave this commented if you use *.workers.dev.
+  // Do not put Cloudflare Access or an interactive bot challenge in front of
+  // these routes. Apple will not log in.
+  // "routes": [
+  //   {
+  //     "pattern": "apple.example.com",
+  //     "custom_domain": true
+  //   }
+  // ],
+  "vars": {
+    // Bundle ID of the iOS app that owns the subscriptions.
+    "APPLE_BUNDLE_ID": "com.example.app",
+    // Numeric Apple App ID from App Store Connect (App Information).
+    // Production JWS verification requires this number.
+    "APPLE_APP_ID": "1234567890",
+    // Prefix used in Bark titles.
+    "APP_DISPLAY_NAME": "My App",
+    // Bark notification group. Defaults to APP_DISPLAY_NAME if omitted.
+    "BARK_GROUP": "My App",
+    // "en" or "zh-CN".
+    "ALERT_LOCALE": "en",
+    // Sandbox yearly subscriptions fire DID_RENEW about once an hour.
+    // Keep this "false" unless you explicitly want sandbox rows in D1.
+    "RECORD_SANDBOX": "false"
+  },
+  "queues": {
+    "producers": [
+      {
+        "binding": "NOTIFICATIONS",
+        "queue": "storekit-notification-events"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "storekit-notification-events",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 10
+      }
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "storekit-notifications",
+      // Replace with the UUID printed by `npx wrangler d1 create storekit-notifications`.
+      "database_id": "YOUR_D1_DATABASE_ID"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

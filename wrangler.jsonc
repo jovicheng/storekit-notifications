@@ -1,0 +1,45 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "storekit-notifications",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-31",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  // Optional custom domain. Apple must reach this Worker without Cloudflare
+  // Access or an interactive bot challenge. Example:
+  // "routes": [{ "pattern": "apple.example.com", "custom_domain": true }],
+  "vars": {
+    "APPLE_BUNDLE_ID": "com.example.app",
+    "APPLE_APP_ID": "1234567890",
+    "APP_DISPLAY_NAME": "My App",
+    "BARK_GROUP": "My App",
+    "ALERT_LOCALE": "en",
+    "RECORD_SANDBOX": "false"
+  },
+  "queues": {
+    "producers": [
+      {
+        "binding": "NOTIFICATIONS",
+        "queue": "storekit-notification-events"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "storekit-notification-events",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 10
+      }
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "storekit-notifications",
+      "database_id": "YOUR_D1_DATABASE_ID"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

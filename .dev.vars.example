@@ -1,0 +1,17 @@
+# Copy to .dev.vars for local `wrangler dev`. Do not commit .dev.vars.
+
+# Short Bark device key from https://api.day.app/<key>
+# This is NOT the 64-character APNs device token.
+BARK_DEVICE_KEY=
+# Optional. Defaults to https://api.day.app
+BARK_SERVER=https://api.day.app
+
+# Only needed for scripts/request-apple-test-notification.mjs
+# Keep the .p8 file outside this repo. Never commit it.
+APPLE_IAP_KEY_PATH=
+APPLE_IAP_KEY_ID=
+APPLE_IAP_ISSUER_ID=
+
+# The Node test-notification script reads this from the environment.
+# The Worker reads APPLE_BUNDLE_ID from wrangler.jsonc vars.
+APPLE_BUNDLE_ID=com.example.app
