@@ -1,9 +1,8 @@
+<p align="center">
+  <img src="./assets/readme/hero.zh-CN.svg" width="100%" alt="storekit-notifications：自己部署的 App Store Server Notifications V2。把 Apple 签过名的订阅事件留在你的 D1。Bark 可选。不经过 RevenueCat。">
+</p>
+
 <div align="center">
-
-# storekit-notifications
-
-自己部署的 [App Store Server Notifications V2](https://developer.apple.com/documentation/appstoreservernotifications)。<br />
-Cloudflare Worker + D1。可选 [Bark](https://github.com/Finb/Bark) 推到手机。不经过 RevenueCat。
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
@@ -17,7 +16,11 @@ Cloudflare Worker + D1。可选 [Bark](https://github.com/Finb/Bark) 推到手�
 
 用户订阅、续费、退款、兑换优惠码时，Apple 会把一条签过名的 JWS POST 到你的服务器。这个 Worker 用公开的 Apple Root CA 验签，把事件写入你自己的 D1，需要的话再推到 Bark。接收这条链路**不需要** App Store Server API 的 `.p8` 私钥。
 
-用 Cursor、Claude Code、Codex 这类 Agent 部署？复制[这段 prompt](#给-ai-agent-用)。
+<p align="center">
+  <img src="./assets/readme/proof.zh-CN.svg" width="100%" alt="D1 表示例：SUBSCRIBED、DID_RENEW、REFUND，以及 production 行第一次验签成功后的 Bark。沙盒年订阅续费默认只确认、不入库。">
+</p>
+
+这张图是本仓库真实会存的列的示意，商品 id 和 `wrangler.example.jsonc` 里的占位一致。不是实时仪表盘。
 
 ---
 
@@ -33,8 +36,6 @@ StoreKit 2 已经能在设备上完成购买。购买之后发生的事仍然在
 
 Apple 如果不能 POST 到一个你控制的 URL，这些事你的后端就收不到。
 
-常见做法：
-
 | | 这个仓库 | RevenueCat / Adapty | 自己挂一台 Node/Go |
 | --- | --- | --- | --- |
 | 事件存在哪 | 你的 [D1](https://developers.cloudflare.com/d1/) | 他们的云 | 你的数据库 |
@@ -47,58 +48,45 @@ Apple 如果不能 POST 到一个你控制的 URL，这些事你的后端就收�
 
 ---
 
-## 它做什么
+## 工作方式
+
+Apple 遇到 HTTP 4xx/5xx 会重试，2xx 当成成功。如果在 `fetch` 里验签、回了 200 再崩掉，Apple 记的是 SUCCESS，你这边什么都没有。所以这个 Worker 先把 payload 落到可靠存储，再验签。
+
+<p align="center">
+  <img src="./assets/readme/workflow.zh-CN.svg" width="100%" alt="Apple POST JWS，Worker 检查 compact-JWS 形态，Queue 收下后回 200，D1 先插入 pending 再验签成 ok，Bark 只在 production 首次 ok 推一次。">
+</p>
+
+1. HTTP handler：只做 compact-JWS 检查。生产流量入队后再回 200。入队失败回 503。
+2. Queue consumer：先不验签就解出 `notificationUUID`，插入原始行，再验签、更新。
+3. 只有这次 UPDATE 真的把行翻成 `ok` 时才推 Bark。之后重试不会再推。
+4. Bark 自己失败时，事件已经在库里。consumer 打日志并 ack，避免 Queue 重试推两次。
+
+另外：
 
 - 生产和沙盒用两条 URL，收 Version 2 通知
-- 只有 payload 进了 [Cloudflare Queue](https://developers.cloudflare.com/queues/) 才给 Apple 回 200；入队失败回 503，让 Apple 重试
-- 先把原始 JWS 插入 D1（`verify_status = pending`），再用 [`@apple/app-store-server-library`](https://github.com/apple/app-store-server-library-node) 验签
 - 按 `notificationUUID` 去重，Apple 重试和 Queue 重试都不会写成两行
 - 记下商品、价格、店面、优惠类型、家庭共享、`appAccountToken`
-- 一条 **production** 记录第一次变成 `ok` 时，可选推 Bark
 - 默认丢掉沙盒年订阅的噪音（加速时钟下大约一小时一条 `DID_RENEW`）
 
 它不是权益查询接口，不是 Get Transaction History，也不是多租户后台。一个 Worker 对应一个 App，你自己部署。
 
 ---
 
-## 工作方式
+## 部署
 
-Apple 遇到 HTTP 4xx/5xx 会重试，2xx 当成成功。如果在 `fetch` 里验签、回了 200 再崩掉，Apple 记的是 SUCCESS，你这边什么都没有。所以这个 Worker 先把 payload 落到可靠存储，再验签。
+Cloudflare 和 App Store Connect 都开着的话，大约十五分钟。
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Apple
-    participant Worker
-    participant Queue
-    participant D1
-    participant Bark
+用 Cursor、Claude Code、Codex 这类 Agent 部署？复制[这段 prompt](#给-ai-agent-用)。后面是手动步骤。
 
-    Apple->>Worker: POST { signedPayload }
-    Worker->>Worker: 不是 JWS / 过大 → 400
-    alt sandbox 且 RECORD_SANDBOX 不是 true
-        Worker-->>Apple: 200（只确认，不入队）
-    else production，或打开了沙盒入库
-        Worker->>Queue: send
-        Queue-->>Worker: 已入队
-        Worker-->>Apple: 200
-        Queue->>D1: INSERT pending ON CONFLICT DO NOTHING
-        Queue->>Queue: SignedDataVerifier（离线，不开 OCSP）
-        Queue->>D1: UPDATE 交易字段，verify_status = ok
-        opt production、第一次变成 ok、在提醒名单里
-            Queue->>Bark: 推给开发者
-        end
-    end
-```
+### 前置
 
-1. HTTP：只做 compact JWS 检查。生产环境入队后回 200。入队失败回 503。
-2. Queue consumer：先不验签，读出 `notificationUUID`，插入原始行，再验签，再 UPDATE。
-3. Bark 只在这次 UPDATE 真的把行翻成 `ok` 时发。之后的重试不会再推。
-4. Bark 自己失败的话，事件已经在 D1 里了。consumer 打日志然后 ack，避免 Queue 重试导致连推两次。
+- 一个 [Cloudflare](https://dash.cloudflare.com/sign-up) 账号。Workers 免费档包含 Queue（每天 1 万次操作）和 D1。验签跑在 queue consumer 里；如果撞上免费档 10 ms CPU 上限，换成 [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/)（$5/月）即可。
+- [App Store Connect](https://appstoreconnect.apple.com) 里有带自动续期订阅的 App
+- [Bun](https://bun.sh) 1.2+
+- 可选：[Bark](https://github.com/Finb/Bark)
+- 可选：In-App Purchase 密钥（`.p8`），只用来让 Apple 发一条 TEST。不要放进这个 git 树。`*.p8` 已在 gitignore。
 
----
-
-## 给 AI Agent 用
+### 给 AI Agent 用
 
 把下面整段贴进 Cursor、Claude Code、Codex、Windsurf，或任何能跑终端的 Agent。它应该克隆这个仓库、填 `wrangler.jsonc`、建 D1 和队列、部署，然后把 App Store Connect 的两条 URL 交给你。Cloudflare 登录和 App Store Connect 仍要你自己在浏览器里完成。
 
@@ -171,22 +159,6 @@ sequenceDiagram
 - GET /health 返回 {"status":"ok"}
 - 我拿到生产和沙盒两条 URL，可以贴进 App Store Connect
 ```
-
-不用 Agent 的话，按下面手动部署。
-
----
-
-## 部署
-
-Cloudflare 和 App Store Connect 都开着的话，大约十五分钟。
-
-### 前置
-
-- 一个 [Cloudflare](https://dash.cloudflare.com/sign-up) 账号。Workers 免费档包含 Queue（每天 1 万次操作）和 D1。验签跑在 queue consumer 里；如果撞上免费档 10 ms CPU 上限，换成 [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/)（$5/月）即可。
-- [App Store Connect](https://appstoreconnect.apple.com) 里有带自动续期订阅的 App
-- [Bun](https://bun.sh) 1.2+
-- 可选：[Bark](https://github.com/Finb/Bark)
-- 可选：In-App Purchase 密钥（`.p8`），只用来让 Apple 发一条 TEST。不要放进这个 git 树。`*.p8` 已在 gitignore。
 
 ### 1. 克隆、安装
 
@@ -474,36 +446,24 @@ Apple 轮换 Root CA G2/G3 时重新生成：
 
 ---
 
-## 安全
-
-- 这些接口必须公开。Cloudflare Access、人机验证、basic auth 会把 Apple 的 POST 挡掉。
-- 接收链路用 Apple Root CA G2 / G3 验 JWS，不持有 App Store 私钥。
-- `.p8` 只给 `scripts/request-apple-test-notification.mjs` 用。不要提交。`*.p8`、`*.p12`、`*.pem`、`*.key`、`*.cer` 都在 gitignore。
-- `BARK_DEVICE_KEY` 是 secret，不是 wrangler var。
-- Worker 里不开 OCSP。Apple 的库走 `node-fetch` + `response.buffer()` 做在线检查，在 Workers 上不稳定；HTTP 已经 200 之后 OCSP 再失败，D1 就会是空的。
-
----
-
-## 上线后不要改掉的几点
-
-这些是承重结构，不要为了「简化」拆掉。
-
-1. **先落到可靠存储，再给 Apple 回 200。** 在 `fetch` 里验签、回 200、然后再失败，Apple 记 SUCCESS，你这边没有事件。先入队。这个仓库在跑 `SignedDataVerifier` 之前就会插入原始行。
-2. **Workers 上关掉 OCSP。** `src/index.ts` 里 `enableOnlineChecks = false`。原因见上一节。
-3. **`nodejs_compat` + 动态 import。** Apple 库带进来的 `jsrsasign` 在模块加载时会生成随机状态。Workers 禁止在全局作用域做这件事。verifier 必须在 queue handler 里 `await import(...)`，不能写在文件顶上。
-4. **沙盒年订阅很吵。** 默认确认但不入库。
-5. **兑换码首次购买是 `SUBSCRIBED` + `offerType = 3`。** 不是 `OFFER_REDEEMED`。
-6. **不要用 Cloudflare Access 挡住这个 Worker。**
-7. **Bark 失败不要让 Queue 消息重试。** 事件已经在 D1。重试会推两次。
-
----
-
-## 它不是什么
+## 边界和承重结构
 
 - 不是完整的 [App Store Server API](https://developer.apple.com/documentation/appstoreserverapi) 客户端（交易历史、订阅状态、consumption）。这个仓库只收通知。
 - 不是权益服务。设备上在交易里带上 `appAccountToken`，就可以把 D1 行对上你的用户，再从你自己的 API 去查。
 - 不是多租户后台。一个 Worker 一个 App。
 - 不是 RevenueCat 那种仪表盘。
+
+这些是承重结构，不要为了「简化」拆掉。
+
+1. **先落到可靠存储，再给 Apple 回 200。** 在 `fetch` 里验签、回 200、然后再失败，Apple 记 SUCCESS，你这边没有事件。先入队。这个仓库在跑 `SignedDataVerifier` 之前就会插入原始行。
+2. **Workers 上关掉 OCSP。** `src/index.ts` 里 `enableOnlineChecks = false`。Apple 的库走 `node-fetch` + `response.buffer()` 做在线检查，在 Workers 上不稳定；HTTP 已经 200 之后 OCSP 再失败，D1 就会是空的。
+3. **`nodejs_compat` + 动态 import。** Apple 库带进来的 `jsrsasign` 在模块加载时会生成随机状态。Workers 禁止在全局作用域做这件事。verifier 必须在 queue handler 里 `await import(...)`，不能写在文件顶上。
+4. **沙盒年订阅很吵。** 默认确认但不入库。
+5. **兑换码首次购买是 `SUBSCRIBED` + `offerType = 3`。** 不是 `OFFER_REDEEMED`。
+6. **这些接口必须公开。** Cloudflare Access、人机验证、basic auth 会把 Apple 的 POST 挡掉。
+7. **Bark 失败不要让 Queue 消息重试。** 事件已经在 D1。重试会推两次。
+
+接收链路用 Apple Root CA G2 / G3 验 JWS，不持有 App Store 私钥。`.p8` 只给 `scripts/request-apple-test-notification.mjs` 用。不要提交。`*.p8`、`*.p12`、`*.pem`、`*.key`、`*.cer` 都在 gitignore。`BARK_DEVICE_KEY` 是 secret，不是 wrangler var。
 
 ---
 

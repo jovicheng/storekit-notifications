@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-labelledby="title desc">
+  <title id="title">先入队，再验签</title>
+  <desc id="desc">Apple POST 一条签过名的 JWS。Worker 只接受 compact JWS，把 payload 放进 Cloudflare Queue，然后回 200。队列消费者先插入 pending 行，离线验签，标成 ok，必要时推一条 Bark。</desc>
+
+  <rect width="1200" height="380" rx="26" fill="#0C0D0F"/>
+
+  <text x="56" y="56" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" letter-spacing="1.4">先落可靠存储</text>
+  <text x="56" y="92" fill="#F4F0E8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="24" font-weight="600">只有队列收下之后，才给 Apple 回 200</text>
+
+  <line x1="120" y1="168" x2="1080" y2="168" stroke="#2A2C31" stroke-width="2"/>
+
+  <g id="step-apple" transform="translate(56 128)">
+    <circle cx="64" cy="40" r="22" fill="#F4F0E8"/>
+    <text x="64" y="47" text-anchor="middle" fill="#0C0D0F" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" font-weight="700">1</text>
+    <text x="64" y="96" text-anchor="middle" fill="#F4F0E8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="600">Apple</text>
+    <text x="64" y="124" text-anchor="middle" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">POST JWS</text>
+    <text x="64" y="148" text-anchor="middle" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">signedPayload</text>
+  </g>
+
+  <g id="step-worker" transform="translate(276 128)">
+    <circle cx="64" cy="40" r="22" fill="#F4F0E8"/>
+    <text x="64" y="47" text-anchor="middle" fill="#0C0D0F" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" font-weight="700">2</text>
+    <text x="64" y="96" text-anchor="middle" fill="#F4F0E8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="600">Worker</text>
+    <text x="64" y="124" text-anchor="middle" fill="#8B8680" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="16">检查 JWS 形态</text>
+    <text x="64" y="148" text-anchor="middle" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">400 if bad</text>
+  </g>
+
+  <g id="step-queue" transform="translate(496 128)">
+    <circle cx="64" cy="40" r="22" fill="#2F8F62"/>
+    <text x="64" y="47" text-anchor="middle" fill="#F4F0E8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" font-weight="700">3</text>
+    <text x="64" y="96" text-anchor="middle" fill="#F4F0E8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="600">Queue</text>
+    <text x="64" y="124" text-anchor="middle" fill="#C8C2B6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">then 200</text>
+    <text x="64" y="148" text-anchor="middle" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">503 retry</text>
+  </g>
+
+  <g id="step-d1" transform="translate(716 128)">
+    <circle cx="64" cy="40" r="22" fill="#F4F0E8"/>
+    <text x="64" y="47" text-anchor="middle" fill="#0C0D0F" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" font-weight="700">4</text>
+    <text x="64" y="96" text-anchor="middle" fill="#F4F0E8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="600">D1</text>
+    <text x="64" y="124" text-anchor="middle" fill="#C4A15A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">pending</text>
+    <text x="64" y="148" text-anchor="middle" fill="#2F8F62" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">verify → ok</text>
+  </g>
+
+  <g id="step-bark" transform="translate(936 128)">
+    <circle cx="64" cy="40" r="22" fill="#F4F0E8"/>
+    <text x="64" y="47" text-anchor="middle" fill="#0C0D0F" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" font-weight="700">5</text>
+    <text x="64" y="96" text-anchor="middle" fill="#F4F0E8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="600">Bark</text>
+    <text x="64" y="124" text-anchor="middle" fill="#8B8680" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="16">仅 production</text>
+    <text x="64" y="148" text-anchor="middle" fill="#8B8680" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="16">首次 ok</text>
+  </g>
+</svg>

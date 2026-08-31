@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400" role="img" aria-labelledby="title desc">
+  <title id="title">storekit-notifications</title>
+  <desc id="desc">Self-hosted App Store Server Notifications V2. A Cloudflare Worker keeps Apple's signed subscription events in your D1 database. Bark is optional. No RevenueCat. The receive path does not use a .p8 key.</desc>
+
+  <rect width="1200" height="400" rx="26" fill="#0C0D0F"/>
+
+  <g id="title-block" transform="translate(56 64)">
+    <text x="0" y="18" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" letter-spacing="1.6">APP STORE SERVER NOTIFICATIONS V2</text>
+    <text x="0" y="78" fill="#F4F0E8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="40" font-weight="700">storekit-notifications</text>
+    <text x="0" y="128" fill="#C8C2B6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20">Keep Apple's signed subscription events in your D1.</text>
+    <text x="0" y="156" fill="#C8C2B6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20">Bark is optional. No RevenueCat.</text>
+    <rect x="0" y="184" width="72" height="2" fill="#2F8F62"/>
+    <g id="meta" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">
+      <rect x="0" y="210" width="214" height="36" rx="8" fill="#16181C"/>
+      <text x="16" y="234" fill="#C8C2B6">Worker + Queue + D1</text>
+      <rect x="226" y="210" width="196" height="36" rx="8" fill="#16181C"/>
+      <text x="242" y="234" fill="#C8C2B6">no receive-path .p8</text>
+    </g>
+  </g>
+
+  <g id="signed-event" transform="translate(688 40)">
+    <rect width="456" height="320" rx="18" fill="#F3EEE4"/>
+    <g fill="#0C0D0F">
+      <circle cx="28" cy="0" r="8"/>
+      <circle cx="56" cy="0" r="8"/>
+      <circle cx="84" cy="0" r="8"/>
+      <circle cx="112" cy="0" r="8"/>
+      <circle cx="140" cy="0" r="8"/>
+      <circle cx="168" cy="0" r="8"/>
+      <circle cx="196" cy="0" r="8"/>
+      <circle cx="224" cy="0" r="8"/>
+      <circle cx="252" cy="0" r="8"/>
+      <circle cx="280" cy="0" r="8"/>
+      <circle cx="308" cy="0" r="8"/>
+      <circle cx="336" cy="0" r="8"/>
+      <circle cx="364" cy="0" r="8"/>
+      <circle cx="392" cy="0" r="8"/>
+      <circle cx="420" cy="0" r="8"/>
+    </g>
+
+    <text x="28" y="48" fill="#5C5852" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" letter-spacing="1.4">SIGNED EVENT</text>
+    <text x="28" y="88" fill="#141414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="26" font-weight="700">SUBSCRIBED</text>
+    <text x="28" y="118" fill="#5C5852" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">INITIAL_BUY / offerType 3</text>
+
+    <circle cx="384" cy="86" r="38" fill="none" stroke="#2F8F62" stroke-width="3"/>
+    <text x="384" y="94" text-anchor="middle" fill="#2F8F62" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="700">OK</text>
+
+    <line x1="28" y1="140" x2="428" y2="140" stroke="#E0D8C8" stroke-width="1"/>
+
+    <text x="28" y="176" fill="#141414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20">CHN / China mainland</text>
+    <text x="28" y="206" fill="#141414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20">CNY 68.00 / Family Sharing</text>
+    <text x="28" y="236" fill="#5C5852" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">com.example.app.yearly</text>
+
+    <line x1="28" y1="256" x2="428" y2="256" stroke="#E0D8C8" stroke-width="1"/>
+
+    <text x="28" y="286" fill="#5C5852" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">verify_status</text>
+    <text x="200" y="286" fill="#C4A15A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">pending</text>
+    <text x="286" y="286" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">-&gt;</text>
+    <text x="314" y="286" fill="#2F8F62" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700">ok</text>
+  </g>
+</svg>

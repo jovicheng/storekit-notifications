@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480" role="img" aria-labelledby="title desc">
+  <title id="title">What lands in D1, and what Bark can show</title>
+  <desc id="desc">Example D1 rows from storekit_notifications: a verified offer-code subscribe, a renewal, a refund, and a dropped sandbox yearly renew. Beside them, a Bark alert built from the same production row after verify_status first becomes ok.</desc>
+
+  <rect width="1200" height="480" rx="26" fill="#0C0D0F"/>
+
+  <g id="d1-ledger" transform="translate(40 36)">
+    <text x="0" y="22" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" letter-spacing="1.4">D1 / storekit_notifications</text>
+    <text x="0" y="52" fill="#F4F0E8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="22" font-weight="600">One row per notificationUUID</text>
+
+    <rect x="0" y="76" width="680" height="332" rx="16" fill="#16181C"/>
+
+    <text x="24" y="110" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">verify</text>
+    <text x="130" y="110" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">type</text>
+    <text x="320" y="110" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">store</text>
+    <text x="420" y="110" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">price</text>
+    <text x="560" y="110" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">offer</text>
+    <line x1="24" y1="126" x2="656" y2="126" stroke="#2A2C31" stroke-width="1"/>
+
+    <text x="24" y="166" fill="#2F8F62" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">ok</text>
+    <text x="130" y="166" fill="#F4F0E8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">SUBSCRIBED</text>
+    <text x="320" y="166" fill="#C8C2B6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">CHN</text>
+    <text x="420" y="166" fill="#C8C2B6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">CNY 68.00</text>
+    <text x="560" y="166" fill="#C8C2B6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">3</text>
+
+    <text x="24" y="214" fill="#2F8F62" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">ok</text>
+    <text x="130" y="214" fill="#F4F0E8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">DID_RENEW</text>
+    <text x="320" y="214" fill="#C8C2B6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">USA</text>
+    <text x="420" y="214" fill="#C8C2B6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">USD 9.99</text>
+    <text x="560" y="214" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">-</text>
+
+    <text x="24" y="262" fill="#2F8F62" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">ok</text>
+    <text x="130" y="262" fill="#F4F0E8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">REFUND</text>
+    <text x="320" y="262" fill="#C8C2B6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">JPN</text>
+    <text x="420" y="262" fill="#C8C2B6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">JPY 1,280</text>
+    <text x="560" y="262" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">-</text>
+
+    <line x1="24" y1="286" x2="656" y2="286" stroke="#2A2C31" stroke-width="1"/>
+    <text x="24" y="324" fill="#8B8680" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18">Sandbox yearly DID_RENEW is ack-and-drop</text>
+    <text x="24" y="352" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">RECORD_SANDBOX=false / no D1 row / HTTP 200</text>
+  </g>
+
+  <g id="bark-card" transform="translate(748 36)">
+    <text x="0" y="22" fill="#8B8680" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" letter-spacing="1.4">BARK / PRODUCTION FIRST OK</text>
+    <text x="0" y="52" fill="#F4F0E8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="22" font-weight="600">Owner phone ping</text>
+
+    <rect x="0" y="76" width="412" height="332" rx="16" fill="#F3EEE4"/>
+    <text x="24" y="116" fill="#5C5852" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">My App</text>
+    <text x="24" y="154" fill="#141414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="22" font-weight="700">Offer code redeemed</text>
+    <line x1="24" y1="176" x2="388" y2="176" stroke="#E0D8C8" stroke-width="1"/>
+    <text x="24" y="214" fill="#141414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18">Offer code</text>
+    <text x="24" y="244" fill="#141414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18">China mainland</text>
+    <text x="24" y="274" fill="#141414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18">CNY 68.00</text>
+    <text x="24" y="304" fill="#141414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18">Family Sharing</text>
+    <text x="24" y="334" fill="#5C5852" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">INITIAL_BUY</text>
+    <text x="24" y="362" fill="#5C5852" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">com.example.app.yearly</text>
+    <text x="24" y="386" fill="#8B8680" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15">Once per row. Sandbox never alerts.</text>
+  </g>
+</svg>
